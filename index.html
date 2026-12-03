@@ -1,0 +1,421 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Exercise Posture Monitoring</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f6fb;
+    margin: 0;
+    color: #172033;
+}
+header {
+    background: linear-gradient(120deg,#14213d,#2563eb);
+    color: white;
+    text-align: center;
+    padding: 25px;
+}
+.container {
+    max-width: 900px;
+    margin: 25px auto;
+    padding: 15px;
+}
+.panel {
+    background: white;
+    padding: 22px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    box-shadow: 0 4px 15px #0001;
+}
+input, button {
+    padding: 12px;
+    margin: 8px 0;
+    font-size: 15px;
+}
+input[type="url"], input[type="file"] {
+    width: 100%;
+    box-sizing: border-box;
+}
+button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 7px;
+    cursor: pointer;
+}
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+#preview {
+    display: none;
+    max-width: 100%;
+    max-height: 400px;
+    margin: 15px auto;
+    border-radius: 10px;
+}
+#imageArea {
+    background: #eef2f7;
+    min-height: 200px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    border-radius: 10px;
+    overflow: hidden;
+}
+#resultBox {
+    background: #eff6ff;
+    padding: 18px;
+    border-radius: 10px;
+    margin-top: 15px;
+}
+.good { background: #dcfce7 !important; }
+.bad { background: #fee2e2 !important; }
+#topPrediction {
+    font-size: 24px;
+    font-weight: bold;
+}
+.meter {
+    height: 12px;
+    background: #ddd;
+    border-radius: 10px;
+    overflow: hidden;
+    margin: 10px 0;
+}
+.meter span {
+    display: block;
+    height: 100%;
+    width: 0%;
+    background: #2563eb;
+}
+.prediction {
+    margin: 15px 0;
+}
+.prediction-head {
+    display: flex;
+    justify-content: space-between;
+}
+.small-meter {
+    height: 8px;
+    background: #ddd;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 5px;
+}
+.small-meter span {
+    display: block;
+    height: 100%;
+    background: #0ea5e9;
+}
+#status {
+    font-weight: bold;
+    margin-top: 12px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>AI-Based Exercise Posture Monitoring</h1>
+<p>Upload an image to analyze exercise posture using Machine Learning</p>
+</header>
+
+<div class="container">
+
+<div class="panel">
+<h2>1. Connect Teachable Machine Model</h2>
+
+<label>Enter Teachable Machine Model URL:</label>
+<input type="url" id="modelURL"
+placeholder="https://teachablemachine.withgoogle.com/models/XXXXXXXXX/">
+
+<button id="loadBtn" onclick="loadModel()">Load AI Model</button>
+
+<p id="status">Status: Waiting for model URL.</p>
+</div>
+
+<div class="panel">
+<h2>2. Upload Exercise Image</h2>
+
+<input type="file" id="imageInput" accept="image/*">
+
+<div id="imageArea">
+<p id="emptyMessage">Your uploaded image will appear here.</p>
+<img id="preview" alt="Uploaded exercise image">
+</div>
+
+<button id="analyzeBtn" onclick="analyzeImage()" disabled>
+Analyze Uploaded Image
+</button>
+
+<button onclick="clearImage()">Clear Image</button>
+</div>
+
+<div class="panel">
+<h2>3. AI Posture Analysis Result</h2>
+
+<div id="resultBox">
+<div id="topPrediction">Waiting for image</div>
+<p id="feedback">Upload an image and analyze it.</p>
+</div>
+
+<p>
+<strong>Confidence:</strong>
+<span id="confidence">0%</span>
+</p>
+
+<div class="meter">
+<span id="confidenceBar"></span>
+</div>
+
+<h3>All Class Predictions</h3>
+<div id="predictions">
+Predictions will appear here.
+</div>
+</div>
+
+<div class="panel">
+<h2>4. Exercise Tips</h2>
+<ul>
+<li>Upload a clear exercise image.</li>
+<li>Use good lighting.</li>
+<li>Choose images similar to your training images.</li>
+<li>Follow proper exercise techniques.</li>
+</ul>
+<p>
+This project is an educational demonstration and is not a medical assessment.
+</p>
+</div>
+
+</div>
+
+<script>
+let model = null;
+let imageURL = null;
+
+const $ = id => document.getElementById(id);
+
+function setStatus(message) {
+    $("status").textContent = "Status: " + message;
+}
+
+// Load Teachable Machine model
+async function loadModel() {
+    const url = $("modelURL").value.trim();
+
+    if (!url) {
+        setStatus("Please enter your model URL.");
+        return;
+    }
+
+    if (!/^https:\/\/teachablemachine\.withgoogle\.com\/models\/[^/]+\/?$/i.test(url)) {
+        setStatus("Enter a valid Teachable Machine model URL.");
+        return;
+    }
+
+    $("loadBtn").disabled = true;
+    setStatus("Loading AI model...");
+
+    try {
+        const base = url.endsWith("/") ? url : url + "/";
+
+        model = await tmImage.load(
+            base + "model.json",
+            base + "metadata.json"
+        );
+
+        $("analyzeBtn").disabled =
+            $("preview").style.display === "none";
+
+        setStatus("Model loaded successfully. Upload an image.");
+    } catch (error) {
+        console.error(error);
+        model = null;
+        setStatus("Model loading failed. Check your URL and internet connection.");
+    }
+
+    $("loadBtn").disabled = false;
+}
+
+// Select image from computer
+$("imageInput").addEventListener("change", function(event) {
+    const file = event.target.files[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+        setStatus("Please select a valid image.");
+        return;
+    }
+
+    if (imageURL) URL.revokeObjectURL(imageURL);
+
+    imageURL = URL.createObjectURL(file);
+
+    $("preview").src = imageURL;
+    $("preview").style.display = "block";
+    $("emptyMessage").style.display = "none";
+
+    $("analyzeBtn").disabled = !model;
+
+    $("topPrediction").textContent = "Ready to analyze";
+    $("feedback").textContent = "Click Analyze Uploaded Image.";
+    $("confidence").textContent = "0%";
+    $("confidenceBar").style.width = "0%";
+    $("resultBox").className = "";
+
+    $("predictions").textContent = "Ready for analysis.";
+
+    setStatus(model ?
+        "Image uploaded. Click Analyze." :
+        "Image uploaded. Load your model first.");
+});
+
+// Feedback based on model class name
+function feedbackFor(label) {
+    const name = label.toLowerCase();
+
+    if (/(incorrect|wrong|bad|poor|improper|slouch|unsafe)/.test(name)) {
+        return {
+            type: "bad",
+            message: "Incorrect posture detected. Review your posture carefully."
+        };
+    }
+
+    if (/(correct|good|proper|perfect|right|safe)/.test(name)) {
+        return {
+            type: "good",
+            message: "Good posture detected. Maintain proper technique."
+        };
+    }
+
+    return {
+        type: "",
+        message: "AI detected this class. Follow your trainer's guidance."
+    };
+}
+
+// Analyze uploaded image
+async function analyzeImage() {
+    if (!model) {
+        setStatus("Please load your AI model first.");
+        return;
+    }
+
+    const image = $("preview");
+
+    if (!image.src || image.style.display === "none") {
+        setStatus("Please upload an image first.");
+        return;
+    }
+
+    $("analyzeBtn").disabled = true;
+    setStatus("Analyzing uploaded image...");
+
+    try {
+        await image.decode();
+
+        const predictions = await model.predict(image);
+
+        predictions.sort((a, b) =>
+            b.probability - a.probability
+        );
+
+        displayResults(predictions);
+
+        setStatus("Image analysis completed.");
+    } catch (error) {
+        console.error(error);
+        setStatus("Analysis failed. Try another image.");
+    }
+
+    $("analyzeBtn").disabled = false;
+}
+
+// Display predictions
+function displayResults(predictions) {
+    const best = predictions[0];
+
+    const percentage = Math.round(best.probability * 100);
+    const feedback = feedbackFor(best.className);
+
+    $("topPrediction").textContent = best.className;
+    $("feedback").textContent = feedback.message;
+    $("confidence").textContent = percentage + "%";
+    $("confidenceBar").style.width = percentage + "%";
+
+    $("resultBox").className = feedback.type;
+
+    $("predictions").innerHTML = "";
+
+    predictions.forEach(item => {
+        const value = Math.round(item.probability * 100);
+
+        const row = document.createElement("div");
+        row.className = "prediction";
+
+        const head = document.createElement("div");
+        head.className = "prediction-head";
+
+        const name = document.createElement("strong");
+        name.textContent = item.className;
+
+        const score = document.createElement("span");
+        score.textContent = value + "%";
+
+        head.append(name, score);
+
+        const meter = document.createElement("div");
+        meter.className = "small-meter";
+
+        const bar = document.createElement("span");
+        bar.style.width = value + "%";
+
+        meter.appendChild(bar);
+        row.append(head, meter);
+
+        $("predictions").appendChild(row);
+    });
+}
+
+// Clear uploaded image
+function clearImage() {
+    $("imageInput").value = "";
+
+    $("preview").removeAttribute("src");
+    $("preview").style.display = "none";
+    $("emptyMessage").style.display = "block";
+
+    if (imageURL) {
+        URL.revokeObjectURL(imageURL);
+        imageURL = null;
+    }
+
+    $("analyzeBtn").disabled = true;
+
+    $("topPrediction").textContent = "Waiting for image";
+    $("feedback").textContent = "Upload an image to begin.";
+    $("confidence").textContent = "0%";
+    $("confidenceBar").style.width = "0%";
+
+    $("resultBox").className = "";
+    $("predictions").textContent = "Predictions will appear here.";
+
+    setStatus("Image cleared.");
+}
+
+window.addEventListener("beforeunload", () => {
+    if (imageURL) URL.revokeObjectURL(imageURL);
+});
+</script>
+
+</body>
+</html>
